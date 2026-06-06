@@ -7,7 +7,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dev.halim.shelfdroid.core.data.screen.episode.EpisodeRepository
 import dev.halim.shelfdroid.core.data.screen.episode.EpisodeUiState
 import dev.halim.shelfdroid.core.ui.event.CommonDownloadEvent
-import dev.halim.shelfdroid.download.DownloadRepo
+import dev.halim.shelfdroid.download.offline.PodcastDownloadRequest
+import dev.halim.shelfdroid.download.offline.PodcastOfflineRepo
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -22,7 +23,7 @@ class EpisodeViewModel
 constructor(
   savedStateHandle: SavedStateHandle,
   private val repository: EpisodeRepository,
-  private val downloadRepo: DownloadRepo,
+  private val podcastOfflineRepo: PodcastOfflineRepo,
 ) : ViewModel() {
 
   val itemId: String = checkNotNull(savedStateHandle.get<String>("itemId"))
@@ -40,15 +41,19 @@ constructor(
       is EpisodeEvent.DownloadEvent -> {
         when (event.downloadEvent) {
           is CommonDownloadEvent.Download -> {
-            downloadRepo.download(
-              download.id,
-              download.url,
-              download.title,
-              download.secondaryLabel,
+            podcastOfflineRepo.download(
+              PodcastDownloadRequest(
+                downloadId = download.id,
+                podcastTitle = download.podcastTitle,
+                episodeTitle = download.title,
+                serverFilename = download.fileName,
+                url = download.url,
+                secondaryLabel = download.secondaryLabel,
+              )
             )
           }
           is CommonDownloadEvent.DeleteDownload -> {
-            downloadRepo.delete(download.id)
+            podcastOfflineRepo.delete(download.podcastTitle, download.fileName)
           }
         }
       }

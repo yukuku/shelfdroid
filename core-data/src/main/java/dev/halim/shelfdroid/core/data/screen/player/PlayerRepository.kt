@@ -17,6 +17,7 @@ import dev.halim.shelfdroid.core.data.response.LibraryItemRepo
 import dev.halim.shelfdroid.core.data.response.ProgressRepo
 import dev.halim.shelfdroid.core.extensions.toBoolean
 import dev.halim.shelfdroid.download.DownloadRepo
+import dev.halim.shelfdroid.download.offline.PodcastOfflineRepo
 import dev.halim.shelfdroid.helper.Helper
 import java.util.UUID
 import javax.inject.Inject
@@ -35,6 +36,7 @@ constructor(
   private val mapper: PlayerMapper,
   private val finder: PlayerFinder,
   private val downloadRepo: DownloadRepo,
+  private val podcastOfflineRepo: PodcastOfflineRepo,
   private val state: PlayerInternalStateHolder,
   private val prefsRepository: PrefsRepository,
 ) {
@@ -84,7 +86,9 @@ constructor(
       runCatching {
           if (isDownloaded) {
             sessionId = UUID.randomUUID().toString()
+            markPlayingEpisode(itemId, episodeId)
           } else {
+            podcastOfflineRepo.markPlaying("", "")
             val request = mapper.toPlayRequest()
             val response = apiService.playPodcast(itemId, episodeId, request)
             sessionId = response.id
@@ -95,6 +99,14 @@ constructor(
         }
         .getOrNull()
     return result ?: PlayerUiState(state = PlayerState.Hidden(Error("Can't Play Podcast Episode")))
+  }
+
+  /** Protects the actively playing episode file from destructive re-download (ADR 0001). */
+  private fun markPlayingEpisode(itemId: String, episodeId: String) {
+    val entity = libraryItemRepo.byId(itemId) ?: return
+    val media = runCatching { Json.decodeFromString<Podcast>(entity.media) }.getOrNull() ?: return
+    val episode = media.episodes.find { it.id == episodeId } ?: return
+    podcastOfflineRepo.markPlaying(entity.title, episode.audioFile.metadata.filename)
   }
 
   suspend fun book(
@@ -175,17 +187,17 @@ constructor(
         media.episodes.find { it.id == episodeId }
           ?: return PlayerUiState(state = PlayerState.Hidden(Error("Failed to find episode")))
 
-      val downloadState =
-        downloadRepo
-          .item(
-            itemId = itemId,
-            episodeId = episodeId,
-            url = episode.audioTrack.contentUrl,
-            title = episode.title,
-          )
-          .state
+      val filename = episode.audioFile.metadata.filename
+      val downloadState = podcastOfflineRepo.state(result.title, filename)
 
-      val playerTrack = episode.audioTrack.let { mapper.toPlayerTrack(it) }
+      val playerTrack =
+        mapper.toPlayerTrack(episode.audioTrack).let { track ->
+          val localUri =
+            if (downloadState.isDownloaded()) {
+              podcastOfflineRepo.localContentUri(result.title, filename)
+            } else null
+          if (localUri != null) track.copy(url = localUri) else track
+        }
       val advancedControl = decideAdvanceControl(existing, changeBehaviour)
 
       val currentTime =

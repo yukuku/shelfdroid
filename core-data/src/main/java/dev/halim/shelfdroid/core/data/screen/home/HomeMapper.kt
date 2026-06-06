@@ -6,13 +6,18 @@ import dev.halim.core.network.response.libraryitem.Podcast
 import dev.halim.shelfdroid.core.data.response.ProgressRepo
 import dev.halim.shelfdroid.core.database.LibraryItemEntity
 import dev.halim.shelfdroid.download.DownloadRepo
+import dev.halim.shelfdroid.download.offline.PodcastOfflineRepo
 import javax.inject.Inject
 import kotlinx.serialization.json.Json
 
 @SuppressLint("UnsafeOptInUsageError")
 class HomeMapper
 @Inject
-constructor(private val progressRepo: ProgressRepo, private val downloadRepo: DownloadRepo) {
+constructor(
+  private val progressRepo: ProgressRepo,
+  private val downloadRepo: DownloadRepo,
+  private val podcastOfflineRepo: PodcastOfflineRepo,
+) {
 
   fun toBookUiState(item: LibraryItemEntity): BookUiState {
     val progress = progressRepo.bookById(item.id)
@@ -33,13 +38,18 @@ constructor(private val progressRepo: ProgressRepo, private val downloadRepo: Do
   }
 
   fun toPodcastUiState(item: LibraryItemEntity): PodcastUiState {
-    val downloadedIds = downloadRepo.podcastDownloadedEpisodeIds(item.id)
+    val podcast = Json.decodeFromString<Podcast>(item.media)
+    val downloadedIds =
+      podcast.episodes
+        .filter { podcastOfflineRepo.isDownloaded(item.title, it.audioFile.metadata.filename) }
+        .map { it.id }
+        .toSet()
 
     val finished = progressRepo.byLibraryItemIdAndFinished(item.id)
     val finishedIds = finished.map { it.id }
     val finishedCount = finished.count()
 
-    val episodeCount = Json.decodeFromString<Podcast>(item.media).episodes.count()
+    val episodeCount = podcast.episodes.count()
     val unfinishedCount = episodeCount - finishedCount
 
     val downloadedCount = downloadedIds.count()

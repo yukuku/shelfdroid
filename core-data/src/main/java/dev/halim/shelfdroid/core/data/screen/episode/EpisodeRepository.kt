@@ -1,19 +1,16 @@
 package dev.halim.shelfdroid.core.data.screen.episode
 
-import androidx.annotation.OptIn
-import androidx.media3.common.util.UnstableApi
 import dev.halim.core.network.response.libraryitem.Podcast
 import dev.halim.shelfdroid.core.data.GenericState
 import dev.halim.shelfdroid.core.data.response.LibraryItemRepo
 import dev.halim.shelfdroid.core.data.response.ProgressRepo
 import dev.halim.shelfdroid.core.extensions.toBoolean
-import dev.halim.shelfdroid.download.DownloadRepo
+import dev.halim.shelfdroid.download.offline.PodcastOfflineRepo
 import dev.halim.shelfdroid.helper.Helper
 import java.util.Locale
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 import kotlinx.serialization.json.Json
 
 class EpisodeRepository
@@ -21,18 +18,14 @@ class EpisodeRepository
 constructor(
   private val libraryItemRepo: LibraryItemRepo,
   private val progressRepo: ProgressRepo,
-  private val downloadRepo: DownloadRepo,
+  private val podcastOfflineRepo: PodcastOfflineRepo,
   private val helper: Helper,
 ) {
-  @OptIn(UnstableApi::class)
   fun item(itemId: String, episodeId: String): Flow<EpisodeUiState> {
     val podcastFlow = libraryItemRepo.flowById(itemId)
     val progressFlow = progressRepo.flowEpisodeById(episodeId)
-    val downloadId = helper.generateDownloadId(itemId, episodeId)
-    val download =
-      downloadRepo.downloads.map { downloads -> downloads.find { it.request.id == downloadId } }
 
-    return combine(podcastFlow, progressFlow, download) { podcast, progress, download ->
+    return combine(podcastFlow, progressFlow, podcastOfflineRepo.changes) { podcast, progress, _ ->
       podcast
         ?.takeIf { it.isBook.toBoolean().not() }
         ?.let {
@@ -50,13 +43,15 @@ constructor(
           val formattedProgress = String.format(Locale.getDefault(), "%.0f", progress * 100)
           val publishedAt = episode.publishedAt?.let { helper.toReadableDate(it) } ?: ""
 
+          val downloadId = helper.generateDownloadId(itemId, episodeId)
+          val url = helper.generateContentUrl(episode.audioTrack.contentUrl)
           val downloadUiState =
-            downloadRepo.item(
-              itemId = itemId,
-              episodeId = episodeId,
-              url = episode.audioTrack.contentUrl,
-              title = episode.title,
-              secondaryLabel = podcast.title,
+            podcastOfflineRepo.episodeDownloadUiState(
+              downloadId = downloadId,
+              url = url,
+              episodeTitle = episode.title,
+              podcastTitle = podcast.title,
+              serverFilename = episode.audioFile.metadata.filename,
             )
 
           EpisodeUiState(

@@ -10,8 +10,10 @@ import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
+import dev.halim.shelfdroid.media.exoplayer.LocalAwareDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RenderersFactory
@@ -63,7 +65,13 @@ object PlayerModule {
         .setCache(cache)
         .setUpstreamDataSourceFactory(okhttpDataSourceFactory)
 
-    return DefaultMediaSourceFactory(context).setDataSourceFactory(cacheDataSourceFactory)
+    // Downloaded podcast episodes live in shared storage (ADR 0001) and play from content:// URIs,
+    // while remote media keeps streaming through the HTTP cache.
+    val localDataSourceFactory = DefaultDataSource.Factory(context)
+    val dataSourceFactory =
+      LocalAwareDataSource.Factory(cacheDataSourceFactory, localDataSourceFactory)
+
+    return DefaultMediaSourceFactory(context).setDataSourceFactory(dataSourceFactory)
   }
 
   @Singleton

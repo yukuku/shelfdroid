@@ -8,7 +8,7 @@ import dev.halim.shelfdroid.core.data.prefs.PrefsRepository
 import dev.halim.shelfdroid.core.data.response.LibraryItemRepo
 import dev.halim.shelfdroid.core.data.response.PodcastFeedRepo
 import dev.halim.shelfdroid.core.data.response.ProgressRepo
-import dev.halim.shelfdroid.download.DownloadRepo
+import dev.halim.shelfdroid.download.offline.PodcastOfflineRepo
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +25,7 @@ class PodcastRepository
 constructor(
   private val libraryItemRepo: LibraryItemRepo,
   private val progressRepo: ProgressRepo,
-  private val downloadRepo: DownloadRepo,
+  private val podcastOfflineRepo: PodcastOfflineRepo,
   private val prefsRepository: PrefsRepository,
   private val api: ApiService,
   private val podcastFeedRepo: PodcastFeedRepo,
@@ -40,14 +40,15 @@ constructor(
     val progresses = progressRepo.flowByLibraryItemId(id)
     val prefs = prefsRepository.prefsFlow()
 
-    return combine(entity, progresses, downloadRepo.downloads, prefs) {
+    return combine(entity, progresses, podcastOfflineRepo.changes, prefs) {
       entity,
       progresses,
-      downloads,
+      _,
       prefs ->
       entity?.let {
         podcast = Json.decodeFromString<Podcast>(it.media)
-        val episodes = mapper.mapEpisodes(podcast?.episodes ?: emptyList(), progresses)
+        val episodes =
+          mapper.mapEpisodes(podcast?.episodes ?: emptyList(), progresses, it.title)
 
         PodcastUiState(
           state = GenericState.Success,
