@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.halim.shelfdroid.core.DownloadUiState
 import dev.halim.shelfdroid.core.ExoState
 import dev.halim.shelfdroid.core.data.prefs.PrefsRepository
 import dev.halim.shelfdroid.core.data.screen.podcast.Episode
@@ -13,7 +14,8 @@ import dev.halim.shelfdroid.core.data.screen.podcast.PodcastApiState.DeleteFailu
 import dev.halim.shelfdroid.core.data.screen.podcast.PodcastApiState.DeleteSuccess
 import dev.halim.shelfdroid.core.data.screen.podcast.PodcastRepository
 import dev.halim.shelfdroid.core.data.screen.podcast.PodcastUiState
-import dev.halim.shelfdroid.download.DownloadRepo
+import dev.halim.shelfdroid.download.offline.PodcastDownloadRequest
+import dev.halim.shelfdroid.download.offline.PodcastOfflineRepo
 import dev.halim.shelfdroid.media.service.PlayerStore
 import dev.halim.socketio.SocketManager
 import dev.halim.socketio.SocketManager.Event.Episode as SocketEpisode
@@ -37,7 +39,7 @@ class PodcastViewModel
 constructor(
   private val prefsRepository: PrefsRepository,
   private val repository: PodcastRepository,
-  private val downloadRepo: DownloadRepo,
+  private val podcastOfflineRepo: PodcastOfflineRepo,
   private val socketManager: SocketManager,
   private val json: Json,
   playerStore: PlayerStore,
@@ -93,10 +95,20 @@ constructor(
         viewModelScope.launch { repository.toggleIsFinished(id, event.episode) }
       }
       is PodcastEvent.Download -> {
-        downloadRepo.download(event.downloadId, event.url, event.message, event.secondaryLabel)
+        val download = event.download
+        podcastOfflineRepo.download(
+          PodcastDownloadRequest(
+            downloadId = download.id,
+            podcastTitle = download.podcastTitle,
+            episodeTitle = download.title,
+            serverFilename = download.fileName,
+            url = download.url,
+            secondaryLabel = download.secondaryLabel,
+          )
+        )
       }
       is PodcastEvent.DeleteDownload -> {
-        downloadRepo.delete(event.downloadId)
+        podcastOfflineRepo.delete(event.download.podcastTitle, event.download.fileName)
       }
       is PodcastEvent.SelectionMode -> {
         selectionMode.update { event.isSelectionMode }
@@ -188,14 +200,9 @@ constructor(
 sealed interface PodcastEvent {
   data class ToggleIsFinished(val episode: Episode) : PodcastEvent
 
-  data class Download(
-    val downloadId: String,
-    val url: String,
-    val message: String,
-    val secondaryLabel: String = "",
-  ) : PodcastEvent
+  data class Download(val download: DownloadUiState) : PodcastEvent
 
-  data class DeleteDownload(val downloadId: String) : PodcastEvent
+  data class DeleteDownload(val download: DownloadUiState) : PodcastEvent
 
   data class SelectionMode(val isSelectionMode: Boolean, val itemId: String) : PodcastEvent
 

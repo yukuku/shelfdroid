@@ -18,6 +18,7 @@ import dev.halim.shelfdroid.core.data.response.TagRepo
 import dev.halim.shelfdroid.core.data.response.UserRepo
 import dev.halim.shelfdroid.core.extensions.toBoolean
 import dev.halim.shelfdroid.download.DownloadRepo
+import dev.halim.shelfdroid.download.offline.PodcastOfflineRepo
 import javax.inject.Inject
 import javax.inject.Named
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +41,7 @@ constructor(
   private val mapper: HomeMapper,
   private val prefsRepository: PrefsRepository,
   private val downloadRepo: DownloadRepo,
+  private val podcastOfflineRepo: PodcastOfflineRepo,
   @Named("io") private val ioScope: CoroutineScope,
 ) {
 
@@ -48,7 +50,8 @@ constructor(
     val libraryItems = libraryItemRepo.flowEntities()
     val progresses = progressRepo.flowAll()
     val prefs = prefsRepository.prefsFlow()
-    val downloads = downloadRepo.completedDownloads
+    val downloads =
+      combine(downloadRepo.completedDownloads, podcastOfflineRepo.changes) { _, _ -> Unit }
 
     return combine(libraries, libraryItems, prefs, progresses, downloads) {
       libraries,

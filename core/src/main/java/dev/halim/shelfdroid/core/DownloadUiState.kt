@@ -6,6 +6,10 @@ data class DownloadUiState(
   val url: String = "",
   val title: String = "",
   val secondaryLabel: String = "",
+  /** Podcast title used to build the readable shared-storage path (podcasts only). */
+  val podcastTitle: String = "",
+  /** Server file name preserved in shared storage (podcasts only). */
+  val fileName: String = "",
 )
 
 data class MultipleTrackDownloadUiState(

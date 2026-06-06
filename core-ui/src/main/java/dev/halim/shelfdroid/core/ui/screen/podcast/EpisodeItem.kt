@@ -135,17 +135,8 @@ fun EpisodeItem(
         DownloadButton(
           episode.download.state,
           snackbarHostState,
-          {
-            onEvent(
-              PodcastEvent.Download(
-                episode.download.id,
-                episode.download.url,
-                episode.title,
-                podcastTitle,
-              )
-            )
-          },
-          { onEvent(PodcastEvent.DeleteDownload(episode.download.id)) },
+          { onEvent(PodcastEvent.Download(episode.download)) },
+          { onEvent(PodcastEvent.DeleteDownload(episode.download)) },
         )
 
         FilledTonalIconButton(

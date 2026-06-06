@@ -2,6 +2,7 @@
 
 ### Feat
 
+- **Download**: store podcast episode downloads in readable shared storage (`ShelfDroid/podcasts/<title>/<filename>`) so they survive app-data clear, with exact-path recovery and offline playback
 - **Bookmark**: handle goto bookmark
 
 ### Fix

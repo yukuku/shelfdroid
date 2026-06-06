@@ -13,6 +13,7 @@ import dev.halim.shelfdroid.core.database.LibraryItemEntity
 import dev.halim.shelfdroid.core.database.MyDatabase
 import dev.halim.shelfdroid.core.extensions.toBoolean
 import dev.halim.shelfdroid.download.DownloadRepo
+import dev.halim.shelfdroid.download.offline.PodcastOfflineRepo
 import dev.halim.shelfdroid.helper.Helper
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +33,7 @@ constructor(
   private val helper: Helper,
   private val json: Json,
   private val downloadRepo: DownloadRepo,
+  private val podcastOfflineRepo: PodcastOfflineRepo,
   private val progressRepo: ProgressRepo,
 ) {
 
@@ -105,8 +107,15 @@ constructor(
   }
 
   fun cleanupItem(id: String) {
+    val entity = queries.byId(id).executeAsOneOrNull()
     queries.deleteById(id)
     downloadRepo.delete(id)
+    if (entity != null && entity.isBook == 0L) {
+      val podcast = runCatching { Json.decodeFromString<Podcast>(entity.media) }.getOrNull()
+      podcast?.episodes?.forEach {
+        podcastOfflineRepo.delete(entity.title, it.audioFile.metadata.filename)
+      }
+    }
     progressRepo.deleteItem(id)
   }
 
@@ -119,7 +128,9 @@ constructor(
 
     queries.updateMediaById(media = json.encodeToString(updatedPodcast), id = id)
 
-    downloadRepo.cleanupEpisode(episodeIds.toList())
+    podcast.episodes
+      .filter { it.id in episodeIds }
+      .forEach { podcastOfflineRepo.delete(entity.title, it.audioFile.metadata.filename) }
   }
 
   private fun convert(
@@ -143,23 +154,21 @@ constructor(
   }
 
   private fun cleanupPodcasts(libraryId: String, entities: List<LibraryItemEntity>) {
-    val episodeIds =
-      queries
-        .byLibraryId(libraryId)
-        .executeAsList()
-        .filter { it.isBook == 0L }
-        .map { Json.decodeFromString<Podcast>(it.media) }
-        .flatMap { it.episodes }
-        .map { it.id }
+    val oldPodcasts = queries.byLibraryId(libraryId).executeAsList().filter { it.isBook == 0L }
     val newEpisodeIds =
       entities
         .filter { it.isBook.toBoolean().not() }
         .map { Json.decodeFromString<Podcast>(it.media) }
         .flatMap { it.episodes }
         .map { it.id }
+        .toSet()
 
-    val toDeleteEpisode = episodeIds.filter { !newEpisodeIds.contains(it) }
-    downloadRepo.cleanupEpisode(toDeleteEpisode)
+    oldPodcasts.forEach { entity ->
+      val podcast = Json.decodeFromString<Podcast>(entity.media)
+      podcast.episodes
+        .filterNot { newEpisodeIds.contains(it.id) }
+        .forEach { podcastOfflineRepo.delete(entity.title, it.audioFile.metadata.filename) }
+    }
   }
 
   private fun toEntity(item: LibraryItem, libraryId: String): LibraryItemEntity {
