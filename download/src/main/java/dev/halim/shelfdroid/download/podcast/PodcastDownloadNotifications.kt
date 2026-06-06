@@ -81,7 +81,7 @@ constructor(
   }
 
   private fun notificationId(downloadId: String): Int =
-    BASE_TERMINAL_NOTIFICATION_ID + (downloadId.hashCode() and 0xFFFF)
+    BASE_TERMINAL_NOTIFICATION_ID + (downloadId.hashCode() and 0x7FFFFF)
 
   companion object {
     private const val BASE_TERMINAL_NOTIFICATION_ID = 2000

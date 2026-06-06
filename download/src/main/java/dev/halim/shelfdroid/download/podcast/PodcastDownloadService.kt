@@ -12,6 +12,7 @@ import androidx.core.content.ContextCompat
 import dagger.hilt.android.AndroidEntryPoint
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -47,17 +48,24 @@ class PodcastDownloadService : Service() {
     active.incrementAndGet()
 
     scope.launch {
-      val result =
-        runCatching { downloader.download(request) }
-          .getOrDefault(PodcastDownloadResult.FAILED)
-      when (result) {
-        PodcastDownloadResult.COMPLETED -> notifications.completed(payload, request.downloadId)
-        PodcastDownloadResult.FAILED -> notifications.failed(payload, request.downloadId)
-        PodcastDownloadResult.REFUSED -> Unit
-      }
-      if (active.decrementAndGet() <= 0) {
-        ServiceCompat.stopForeground(this@PodcastDownloadService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-        stopSelf()
+      try {
+        when (downloader.download(request)) {
+          PodcastDownloadResult.COMPLETED -> notifications.completed(payload, request.downloadId)
+          PodcastDownloadResult.FAILED -> notifications.failed(payload, request.downloadId)
+          PodcastDownloadResult.REFUSED -> Unit
+        }
+      } catch (cancellation: CancellationException) {
+        // Service is being torn down; do not surface a failure notification.
+      } catch (error: Throwable) {
+        notifications.failed(payload, request.downloadId)
+      } finally {
+        if (active.decrementAndGet() <= 0) {
+          ServiceCompat.stopForeground(
+            this@PodcastDownloadService,
+            ServiceCompat.STOP_FOREGROUND_REMOVE,
+          )
+          stopSelf()
+        }
       }
     }
     return START_NOT_STICKY

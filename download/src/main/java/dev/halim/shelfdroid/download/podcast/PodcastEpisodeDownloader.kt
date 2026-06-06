@@ -3,7 +3,10 @@ package dev.halim.shelfdroid.download.podcast
 import dev.halim.shelfdroid.download.DownloadNotificationPayload
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -48,20 +51,35 @@ constructor(
         store.create(location, request.mimeType) ?: return@withContext PodcastDownloadResult.FAILED
 
       val streamed =
-        runCatching {
-            val httpRequest = Request.Builder().url(request.url).build()
-            okHttpClient.newCall(httpRequest).execute().use { response ->
-              check(response.isSuccessful) { "HTTP ${response.code}" }
-              val body = checkNotNull(response.body) { "Empty response body" }
-              pending.openOutputStream().use { output ->
-                body.byteStream().use { input -> input.copyTo(output) }
+        try {
+          val httpRequest = Request.Builder().url(request.url).build()
+          okHttpClient.newCall(httpRequest).execute().use { response ->
+            check(response.isSuccessful) { "HTTP ${response.code}" }
+            val body = checkNotNull(response.body) { "Empty response body" }
+            pending.openOutputStream().use { output ->
+              body.byteStream().use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var read = input.read(buffer)
+                while (read != -1) {
+                  // Cooperate with coroutine cancellation: blocking copyTo() would not.
+                  currentCoroutineContext().ensureActive()
+                  output.write(buffer, 0, read)
+                  read = input.read(buffer)
+                }
               }
             }
           }
-          .onFailure { pending.discard() }
-          .onSuccess { pending.publish() }
+          pending.publish()
+          true
+        } catch (cancellation: CancellationException) {
+          pending.discard()
+          throw cancellation
+        } catch (error: Throwable) {
+          pending.discard()
+          false
+        }
 
-      if (streamed.isSuccess) {
+      if (streamed) {
         catalog.invalidate()
         PodcastDownloadResult.COMPLETED
       } else {

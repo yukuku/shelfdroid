@@ -20,10 +20,24 @@ class PodcastDownloadCatalog @Inject constructor(private val store: PodcastDownl
   /** Increments on every download/delete so observers can recompute downloaded state. */
   val version: StateFlow<Int> = _version.asStateFlow()
 
+  // In-memory index (readable path -> content URI) built from a single bulk query, so the
+  // per-episode lookups done in mappers/flows are O(1) instead of one blocking ContentResolver
+  // query each. Rebuilt lazily and dropped on invalidate().
+  @Volatile private var index: Map<String, String>? = null
+
+  private fun index(): Map<String, String> =
+    index
+      ?: synchronized(this) {
+        index
+          ?: store.listAll().associate { entry -> key(entry.relativePath, entry.displayName) to entry.uri }
+            .also { index = it }
+      }
+
   /** Exact readable-path recovery: the local content URI for a downloaded episode, or null. */
   fun localUri(podcastTitle: String, serverFileName: String): String? {
     if (podcastTitle.isBlank() || serverFileName.isBlank()) return null
-    return store.find(ReadablePodcastPath.locationFor(podcastTitle, serverFileName))?.uri
+    val location = ReadablePodcastPath.locationFor(podcastTitle, serverFileName)
+    return index()[key(location.relativePath, location.displayName)]
   }
 
   fun isDownloaded(podcastTitle: String, serverFileName: String): Boolean =
@@ -38,6 +52,12 @@ class PodcastDownloadCatalog @Inject constructor(private val store: PodcastDownl
 
   /** Signal that the underlying shared-storage state changed. */
   fun invalidate() {
+    synchronized(this) { index = null }
     _version.update { it + 1 }
+  }
+
+  private fun key(relativePath: String, displayName: String): String {
+    val dir = if (relativePath.endsWith('/')) relativePath else "$relativePath/"
+    return dir + displayName
   }
 }
