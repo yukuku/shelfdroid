@@ -32,7 +32,11 @@ constructor(
     val download =
       downloadRepo.downloads.map { downloads -> downloads.find { it.request.id == downloadId } }
 
-    return combine(podcastFlow, progressFlow, download) { podcast, progress, download ->
+    return combine(podcastFlow, progressFlow, download, downloadRepo.podcastCatalogVersion) {
+      podcast,
+      progress,
+      download,
+      _ ->
       podcast
         ?.takeIf { it.isBook.toBoolean().not() }
         ?.let {
@@ -57,6 +61,8 @@ constructor(
               url = episode.audioTrack.contentUrl,
               title = episode.title,
               secondaryLabel = podcast.title,
+              podcastTitle = podcast.title,
+              fileName = episode.audioTrack.metadata.filename,
             )
 
           EpisodeUiState(

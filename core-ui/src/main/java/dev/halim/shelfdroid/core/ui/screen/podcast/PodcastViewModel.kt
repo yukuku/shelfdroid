@@ -93,10 +93,13 @@ constructor(
         viewModelScope.launch { repository.toggleIsFinished(id, event.episode) }
       }
       is PodcastEvent.Download -> {
-        downloadRepo.download(event.downloadId, event.url, event.message, event.secondaryLabel)
+        val download = uiState.value.episodes.find { it.download.id == event.downloadId }?.download
+        if (download != null) downloadRepo.downloadPodcastEpisode(download)
       }
       is PodcastEvent.DeleteDownload -> {
-        downloadRepo.delete(event.downloadId)
+        val download = uiState.value.episodes.find { it.download.id == event.downloadId }?.download
+        if (download != null) downloadRepo.deletePodcastEpisode(download)
+        else downloadRepo.delete(event.downloadId)
       }
       is PodcastEvent.SelectionMode -> {
         selectionMode.update { event.isSelectionMode }
