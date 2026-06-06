@@ -106,11 +106,20 @@ constructor(
   }
 
   fun delete(podcastTitle: String, serverFilename: String) {
+    deleteMultiple(podcastTitle, listOf(serverFilename))
+  }
+
+  /** Deletes several episodes in a single coroutine with one reactive update (avoids UI churn). */
+  fun deleteMultiple(podcastTitle: String, serverFilenames: List<String>) {
+    if (serverFilenames.isEmpty()) return
     scope.launch {
-      store.delete(podcastTitle, serverFilename)
-      val relative = ReadableOfflineStorage.podcastRelativePath(podcastTitle, serverFilename)
-      activeStates.remove(relative)
-      presentPaths.update { it - relative }
+      val relatives =
+        serverFilenames.map { filename ->
+          store.delete(podcastTitle, filename)
+          ReadableOfflineStorage.podcastRelativePath(podcastTitle, filename)
+        }
+      relatives.forEach { activeStates.remove(it) }
+      presentPaths.update { current -> current - relatives.toSet() }
       bump()
     }
   }

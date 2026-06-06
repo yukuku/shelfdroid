@@ -112,9 +112,8 @@ constructor(
     downloadRepo.delete(id)
     if (entity != null && entity.isBook == 0L) {
       val podcast = runCatching { Json.decodeFromString<Podcast>(entity.media) }.getOrNull()
-      podcast?.episodes?.forEach {
-        podcastOfflineRepo.delete(entity.title, it.audioFile.metadata.filename)
-      }
+      val filenames = podcast?.episodes?.map { it.audioFile.metadata.filename } ?: emptyList()
+      podcastOfflineRepo.deleteMultiple(entity.title, filenames)
     }
     progressRepo.deleteItem(id)
   }
@@ -128,9 +127,9 @@ constructor(
 
     queries.updateMediaById(media = json.encodeToString(updatedPodcast), id = id)
 
-    podcast.episodes
-      .filter { it.id in episodeIds }
-      .forEach { podcastOfflineRepo.delete(entity.title, it.audioFile.metadata.filename) }
+    val filenames =
+      podcast.episodes.filter { it.id in episodeIds }.map { it.audioFile.metadata.filename }
+    podcastOfflineRepo.deleteMultiple(entity.title, filenames)
   }
 
   private fun convert(
@@ -165,9 +164,11 @@ constructor(
 
     oldPodcasts.forEach { entity ->
       val podcast = Json.decodeFromString<Podcast>(entity.media)
-      podcast.episodes
-        .filterNot { newEpisodeIds.contains(it.id) }
-        .forEach { podcastOfflineRepo.delete(entity.title, it.audioFile.metadata.filename) }
+      val filenames =
+        podcast.episodes
+          .filterNot { newEpisodeIds.contains(it.id) }
+          .map { it.audioFile.metadata.filename }
+      podcastOfflineRepo.deleteMultiple(entity.title, filenames)
     }
   }
 

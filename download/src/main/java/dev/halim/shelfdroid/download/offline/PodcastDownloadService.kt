@@ -22,11 +22,13 @@ import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -83,69 +85,84 @@ class PodcastDownloadService : Service() {
 
   private suspend fun runDownload(request: PodcastDownloadRequest) {
     val relative = request.relativePath
-    repo.onProgress(relative)
+    try {
+      repo.onProgress(relative)
 
-    // Destructive replacement before re-download, unless the file is being played (ADR 0001).
-    if (!repo.isPlaying(request.podcastTitle, request.serverFilename)) {
-      store.delete(request.podcastTitle, request.serverFilename)
-    }
+      // Destructive replacement before re-download, unless the file is being played (ADR 0001).
+      if (!repo.isPlaying(request.podcastTitle, request.serverFilename)) {
+        store.delete(request.podcastTitle, request.serverFilename)
+      }
 
-    val uri = store.createPending(request.podcastTitle, request.serverFilename, request.mimeType)
-    val success = if (uri != null) downloadTo(uri, request.url) else false
+      val uri = store.createPending(request.podcastTitle, request.serverFilename, request.mimeType)
+      val success = if (uri != null) downloadTo(uri, request.url) else false
 
-    if (success && uri != null) {
-      store.markComplete(uri)
-      repo.onCompleted(relative)
-      showTerminalNotification(request, completed = true)
-    } else {
-      if (uri != null) store.deleteUri(uri)
+      if (success && uri != null) {
+        store.markComplete(uri)
+        repo.onCompleted(relative)
+        showTerminalNotification(request, completed = true)
+      } else {
+        if (uri != null) store.deleteUri(uri)
+        repo.onFailed(relative)
+        showTerminalNotification(request, completed = false)
+      }
+    } catch (e: CancellationException) {
+      throw e
+    } catch (e: Exception) {
       repo.onFailed(relative)
       showTerminalNotification(request, completed = false)
-    }
-
-    activeTitles.remove(relative)
-    jobs.remove(relative)
-    if (activeCount.decrementAndGet() <= 0) {
-      stopIfIdle()
-    } else {
-      NotificationUtil.setNotification(this, FOREGROUND_NOTIFICATION_ID, buildProgressNotification())
+    } finally {
+      activeTitles.remove(relative)
+      jobs.remove(relative)
+      if (activeCount.decrementAndGet() <= 0) {
+        stopIfIdle()
+      } else {
+        NotificationUtil.setNotification(
+          this,
+          FOREGROUND_NOTIFICATION_ID,
+          buildProgressNotification(),
+        )
+      }
     }
   }
 
   private suspend fun downloadTo(uri: Uri, url: String): Boolean =
     withContext(Dispatchers.IO) {
-      runCatching {
-          val connection = URL(url).openConnection() as HttpURLConnection
-          connection.connectTimeout = CONNECT_TIMEOUT_MS
-          connection.readTimeout = READ_TIMEOUT_MS
-          connection.instanceFollowRedirects = true
-          connection.connect()
-
-          if (connection.responseCode !in 200..299) {
-            connection.disconnect()
-            return@runCatching false
+      var connection: HttpURLConnection? = null
+      try {
+        connection =
+          (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            instanceFollowRedirects = true
+            connect()
           }
 
-          val output = store.openOutputStream(uri) ?: run {
-            connection.disconnect()
-            return@runCatching false
-          }
-
-          connection.inputStream.use { input ->
-            output.use { sink ->
-              val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-              while (true) {
-                val read = input.read(buffer)
-                if (read == -1) break
-                sink.write(buffer, 0, read)
-              }
-              sink.flush()
-            }
-          }
-          connection.disconnect()
-          true
+        if (connection.responseCode !in 200..299) {
+          return@withContext false
         }
-        .getOrDefault(false)
+
+        val output = store.openOutputStream(uri) ?: return@withContext false
+
+        connection.inputStream.use { input ->
+          output.use { sink ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+              if (!isActive) throw CancellationException("Download cancelled")
+              val read = input.read(buffer)
+              if (read == -1) break
+              sink.write(buffer, 0, read)
+            }
+            sink.flush()
+          }
+        }
+        true
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        false
+      } finally {
+        connection?.disconnect()
+      }
     }
 
   private fun buildProgressNotification(): Notification {
@@ -211,6 +228,9 @@ class PodcastDownloadService : Service() {
 
   override fun onDestroy() {
     serviceScope.cancel()
+    // Downloads in flight are cancelled with the scope; surface that to the UI so it does not
+    // stay stuck in the "downloading" state.
+    activeTitles.keys.forEach { relative -> repo.onFailed(relative) }
     super.onDestroy()
   }
 

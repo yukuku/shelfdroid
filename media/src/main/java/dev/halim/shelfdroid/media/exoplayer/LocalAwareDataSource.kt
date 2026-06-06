@@ -7,6 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Routes playback to the right [DataSource] by URI scheme: downloaded podcast episodes live in
@@ -20,7 +21,7 @@ class LocalAwareDataSource(
   private val localDataSourceFactory: DataSource.Factory,
 ) : DataSource {
 
-  private val transferListeners = mutableListOf<TransferListener>()
+  private val transferListeners = CopyOnWriteArrayList<TransferListener>()
   private var delegate: DataSource? = null
 
   override fun addTransferListener(transferListener: TransferListener) {
