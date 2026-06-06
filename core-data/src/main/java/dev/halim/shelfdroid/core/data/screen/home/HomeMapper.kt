@@ -33,13 +33,24 @@ constructor(private val progressRepo: ProgressRepo, private val downloadRepo: Do
   }
 
   fun toPodcastUiState(item: LibraryItemEntity): PodcastUiState {
-    val downloadedIds = downloadRepo.podcastDownloadedEpisodeIds(item.id)
+    val podcast = Json.decodeFromString<Podcast>(item.media)
+
+    // Downloaded episodes come from both legacy Media3 records and durable shared storage (ADR
+    // 0001), so the home counts stay consistent with the podcast screen during migration.
+    val sharedStorageDownloadedIds =
+      podcast.episodes
+        .filter { episode ->
+          downloadRepo.isPodcastEpisodeDownloaded(item.title, episode.audioTrack.metadata.filename)
+        }
+        .map { it.id }
+        .toSet()
+    val downloadedIds = downloadRepo.podcastDownloadedEpisodeIds(item.id) + sharedStorageDownloadedIds
 
     val finished = progressRepo.byLibraryItemIdAndFinished(item.id)
     val finishedIds = finished.map { it.id }
     val finishedCount = finished.count()
 
-    val episodeCount = Json.decodeFromString<Podcast>(item.media).episodes.count()
+    val episodeCount = podcast.episodes.count()
     val unfinishedCount = episodeCount - finishedCount
 
     val downloadedCount = downloadedIds.count()

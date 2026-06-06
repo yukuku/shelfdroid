@@ -40,14 +40,16 @@ constructor(
     val progresses = progressRepo.flowByLibraryItemId(id)
     val prefs = prefsRepository.prefsFlow()
 
-    return combine(entity, progresses, downloadRepo.downloads, prefs) {
+    return combine(
       entity,
       progresses,
-      downloads,
-      prefs ->
+      downloadRepo.downloads,
+      downloadRepo.podcastCatalogVersion,
+      prefs,
+    ) { entity, progresses, _, _, prefs ->
       entity?.let {
         podcast = Json.decodeFromString<Podcast>(it.media)
-        val episodes = mapper.mapEpisodes(podcast?.episodes ?: emptyList(), progresses)
+        val episodes = mapper.mapEpisodes(podcast?.episodes ?: emptyList(), progresses, it.title)
 
         PodcastUiState(
           state = GenericState.Success,

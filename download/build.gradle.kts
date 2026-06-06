@@ -45,4 +45,9 @@ dependencies {
 
   // Media3
   implementation(libs.androidx.media3.exoplayer)
+
+  // OkHttp (streams durable podcast downloads into shared storage)
+  implementation(libs.androidx.media3.datasource.okhttp)
+
+  testImplementation(libs.junit)
 }

@@ -6,6 +6,9 @@ data class DownloadUiState(
   val url: String = "",
   val title: String = "",
   val secondaryLabel: String = "",
+  // Durable shared-storage download metadata (podcast episodes). Books leave these blank.
+  val podcastTitle: String = "",
+  val fileName: String = "",
 )
 
 data class MultipleTrackDownloadUiState(

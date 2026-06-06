@@ -10,6 +10,7 @@ import androidx.media3.common.C
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -58,10 +59,14 @@ object PlayerModule {
     okhttpDataSourceFactory: DataSource.Factory,
     cache: Cache,
   ): MediaSource.Factory {
+    // Wrap OkHttp in a DefaultDataSource so recovered local podcast downloads (content:// / file://
+    // URIs from shared storage) resolve via Content/File data sources while remote http(s) playback
+    // continues through OkHttp (ADR 0001).
+    val upstreamFactory = DefaultDataSource.Factory(context, okhttpDataSourceFactory)
     val cacheDataSourceFactory =
       CacheDataSource.Factory()
         .setCache(cache)
-        .setUpstreamDataSourceFactory(okhttpDataSourceFactory)
+        .setUpstreamDataSourceFactory(upstreamFactory)
 
     return DefaultMediaSourceFactory(context).setDataSourceFactory(cacheDataSourceFactory)
   }

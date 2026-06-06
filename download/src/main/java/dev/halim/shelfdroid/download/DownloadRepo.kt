@@ -12,6 +12,10 @@ import dev.halim.core.network.response.play.AudioTrack
 import dev.halim.shelfdroid.core.DownloadState
 import dev.halim.shelfdroid.core.DownloadUiState
 import dev.halim.shelfdroid.core.MultipleTrackDownloadUiState
+import dev.halim.shelfdroid.download.podcast.PodcastDownloadCatalog
+import dev.halim.shelfdroid.download.podcast.PodcastDownloadRequest
+import dev.halim.shelfdroid.download.podcast.PodcastDownloadService
+import dev.halim.shelfdroid.download.podcast.ReadablePodcastPath
 import dev.halim.shelfdroid.helper.Helper
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -29,8 +33,12 @@ constructor(
   private val downloadManager: DownloadManager,
   private val helper: Helper,
   private val downloadMapper: DownloadMapper,
+  private val podcastCatalog: PodcastDownloadCatalog,
   @ApplicationContext private val context: Context,
 ) {
+
+  /** Bumps whenever a durable podcast download is added or removed from shared storage. */
+  val podcastCatalogVersion: StateFlow<Int> = podcastCatalog.version
 
   private val _downloads = MutableStateFlow(fetch())
   val downloads: StateFlow<List<Download>> = _downloads.asStateFlow()
@@ -99,11 +107,24 @@ constructor(
     url: String,
     title: String,
     secondaryLabel: String = "",
+    podcastTitle: String = "",
+    fileName: String = "",
   ): DownloadUiState {
     val downloadId = helper.generateDownloadId(itemId, episodeId)
     val download = downloadById(downloadId)
-    val downloadState = downloadMapper.toDownloadState(download?.state)
     val downloadUrl = helper.generateContentUrl(url)
+
+    // Podcast episodes are durable shared-storage downloads: their downloaded state comes from the
+    // readable-file catalog (ADR 0001), falling back to any legacy Media3 record otherwise.
+    val isPodcastEpisode = episodeId != null
+    val sharedStorageDownloaded =
+      isPodcastEpisode &&
+        fileName.isNotBlank() &&
+        podcastTitle.isNotBlank() &&
+        podcastCatalog.isDownloaded(podcastTitle, fileName)
+    val downloadState =
+      if (sharedStorageDownloaded) DownloadState.Completed
+      else downloadMapper.toDownloadState(download?.state)
 
     return DownloadUiState(
       state = downloadState,
@@ -111,8 +132,42 @@ constructor(
       url = downloadUrl,
       title = title,
       secondaryLabel = secondaryLabel,
+      podcastTitle = podcastTitle,
+      fileName = fileName,
     )
   }
+
+  /** Start a durable podcast episode download into readable shared storage (ADR 0001). */
+  fun downloadPodcastEpisode(download: DownloadUiState) {
+    if (download.fileName.isBlank() || download.podcastTitle.isBlank()) return
+    val itemId = download.id.substringBefore("|")
+    val episodeId = download.id.substringAfter("|", "")
+    val request =
+      PodcastDownloadRequest(
+        downloadId = download.id,
+        url = download.url,
+        itemId = itemId,
+        episodeId = episodeId,
+        episodeTitle = download.title,
+        podcastTitle = download.podcastTitle,
+        serverFileName = download.fileName,
+        mimeType = ReadablePodcastPath.mimeTypeFor(download.fileName),
+      )
+    PodcastDownloadService.start(context, request)
+  }
+
+  /** Delete a durable podcast episode from readable shared storage. */
+  fun deletePodcastEpisode(download: DownloadUiState) {
+    podcastCatalog.delete(download.podcastTitle, download.fileName)
+  }
+
+  /** Local content URI for a recovered podcast download, or null when none exists. */
+  fun localPodcastEpisodeUri(podcastTitle: String, serverFileName: String): String? =
+    podcastCatalog.localUri(podcastTitle, serverFileName)
+
+  /** Whether a durable podcast episode exists in readable shared storage. */
+  fun isPodcastEpisodeDownloaded(podcastTitle: String, serverFileName: String): Boolean =
+    podcastCatalog.isDownloaded(podcastTitle, serverFileName)
 
   suspend fun multipleTrackItem(
     itemId: String,

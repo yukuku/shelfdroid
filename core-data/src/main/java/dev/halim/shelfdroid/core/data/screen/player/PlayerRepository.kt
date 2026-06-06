@@ -175,6 +175,7 @@ constructor(
         media.episodes.find { it.id == episodeId }
           ?: return PlayerUiState(state = PlayerState.Hidden(Error("Failed to find episode")))
 
+      val episodeFileName = episode.audioTrack.metadata.filename
       val downloadState =
         downloadRepo
           .item(
@@ -182,10 +183,17 @@ constructor(
             episodeId = episodeId,
             url = episode.audioTrack.contentUrl,
             title = episode.title,
+            secondaryLabel = result.title,
+            podcastTitle = result.title,
+            fileName = episodeFileName,
           )
           .state
 
-      val playerTrack = episode.audioTrack.let { mapper.toPlayerTrack(it) }
+      // Play the recovered local file when it exists, falling back to the server URL (ADR 0001).
+      val localUri = downloadRepo.localPodcastEpisodeUri(result.title, episodeFileName)
+      val basePlayerTrack = mapper.toPlayerTrack(episode.audioTrack)
+      val playerTrack =
+        if (localUri != null) basePlayerTrack.copy(url = localUri) else basePlayerTrack
       val advancedControl = decideAdvanceControl(existing, changeBehaviour)
 
       val currentTime =

@@ -14,6 +14,7 @@ constructor(private val helper: Helper, private val downloadRepository: Download
   suspend fun mapEpisodes(
     episodes: List<PodcastEpisode>,
     progresses: List<ProgressEntity>,
+    podcastTitle: String,
   ): List<Episode> =
     episodes
       .sortedByDescending { it.publishedAt }
@@ -26,6 +27,9 @@ constructor(private val helper: Helper, private val downloadRepository: Download
             episodeId = podcastEpisode.id,
             url = podcastEpisode.audioTrack.contentUrl,
             title = podcastEpisode.title,
+            secondaryLabel = podcastTitle,
+            podcastTitle = podcastTitle,
+            fileName = podcastEpisode.audioTrack.metadata.filename,
           )
         Episode(
           episodeId = podcastEpisode.id,
